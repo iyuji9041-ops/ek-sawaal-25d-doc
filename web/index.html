@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+  <title>Ek Sawaal — 2.5D Documentary (9:16)</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;800;900&display=swap');
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #070b0a;
+      font-family: "Noto Sans Devanagari", "Noto Serif Devanagari", sans-serif;
+    }
+
+    #webgl {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      display: block;
+    }
+
+    /* Warm radial tungsten mood wash */
+    #bulb-glow-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(
+        ellipse 62% 46% at 50% 42%,
+        rgba(255, 180, 72, 0.28) 0%,
+        rgba(255, 140, 40, 0.08) 40%,
+        rgba(0, 0, 0, 0) 75%
+      );
+      mix-blend-mode: screen;
+      opacity: 0.9;
+    }
+
+    /* Cinematic dark vignette */
+    #vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 85% 78% at 50% 46%, rgba(0,0,0,0) 44%, rgba(3,6,5,0.78) 100%),
+        linear-gradient(180deg, rgba(2,4,4,0.45) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 68%, rgba(2,4,4,0.78) 100%);
+    }
+
+    /* Subtle analog film grain canvas */
+    #grain {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      pointer-events: none;
+      opacity: 0.08;
+      mix-blend-mode: overlay;
+    }
+
+    /* Subtle documentary top tag */
+    #top-label {
+      position: absolute;
+      top: 92px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      letter-spacing: 0.34em;
+      font-size: 24px;
+      font-weight: 700;
+      color: rgba(242, 200, 128, 0.72);
+      text-transform: uppercase;
+      pointer-events: none;
+      text-shadow: 0 2px 16px rgba(0,0,0,0.85);
+    }
+
+    /* Crisp cinematic Hindi subtitle inside 9:16 safe zone */
+    #subtitle-wrap {
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      bottom: 245px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    #subtitle-box {
+      max-width: 940px;
+      padding: 20px 32px;
+      border-radius: 18px;
+      background: rgba(6, 10, 9, 0.68);
+      border: 1px solid rgba(242, 195, 118, 0.28);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.62);
+      text-align: center;
+      color: #f6efe2;
+      font-size: 42px;
+      font-weight: 700;
+      line-height: 1.44;
+      text-shadow: 0 2px 14px rgba(0,0,0,0.9);
+      opacity: 0;
+      transform: translateY(18px);
+    }
+
+    #subtitle-box .accent-red {
+      color: #ff3a45;
+      font-weight: 900;
+    }
+    #subtitle-box .accent-gold {
+      color: #f6be58;
+      font-weight: 800;
+    }
+
+    /* Progress bar along bottom edge (very subtle documentary aesthetic) */
+    #progress-track {
+      position: absolute;
+      left: 120px;
+      right: 120px;
+      bottom: 138px;
+      height: 3px;
+      background: rgba(255,255,255,0.12);
+      border-radius: 4px;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #d91e2a, #f6be58);
+    }
+
+    #fade-out {
+      position: absolute;
+      inset: 0;
+      background: #040606;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="webgl"></canvas>
+  <div id="bulb-glow-overlay"></div>
+  <div id="vignette"></div>
+  <canvas id="grain" width="270" height="480"></canvas>
+  <div id="top-label">एक सवाल • 2.5D DOCUMENTARY</div>
+  <div id="subtitle-wrap">
+    <div id="subtitle-box"></div>
+  </div>
+  <div id="progress-track"><div id="progress-fill"></div></div>
+  <div id="fade-out"></div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/node_modules/three/build/three.module.js"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const WIDTH = 1080;
+    const HEIGHT = 1920;
+    const DURATION = 42.0;
+
+    // Expose metadata for deterministic Playwright capture
+    window.__VIDEO_DURATION = DURATION;
+    window.__VIDEO_FPS = 30;
+    window.__READY = false;
+
+    // --- Math helpers ---
+    const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (e0, e1, x) => {
+      const t = clamp((x - e0) / (e1 - e0));
+      return t * t * (3 - 2 * t);
+    };
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t), 3);
+    const easeInOutCubic = (t) => {
+      const x = clamp(t);
+      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    };
+    const easeOutBack = (t) => {
+      const x = clamp(t);
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    };
+
+    // --- Script Beats (42 seconds total, Hindi documentary pacing) ---
+    const BEATS = [
+      { start: 0.0,  end: 3.2,  title: 'एक सवाल',    sub: 'एक <span class="accent-red">सवाल</span> है...' },
+      { start: 3.2,  end: 7.2,  title: 'लगातार',     sub: 'अगर किसी कमरे में एक बल्ब <span class="accent-gold">लगातार</span> जल रहा हो, तो क्या होगा?' },
+      { start: 7.2,  end: 10.6, title: 'उम्र खत्म',  sub: 'धीरे-धीरे उसकी <span class="accent-red">उम्र खत्म</span> होने लगेगी।' },
+      { start: 10.6, end: 15.0, title: 'कब बुझेगा?', sub: 'लेकिन दिलचस्प बात ये है कि बल्ब को ये पता ही नहीं होता कि वो <span class="accent-gold">कब बुझने वाला</span> है।' },
+      { start: 15.0, end: 18.0, title: 'इंसान',      sub: '<span class="accent-red">इंसान</span> भी कुछ ऐसा ही है।' },
+      { start: 18.0, end: 21.6, title: 'ऊर्जा खर्च', sub: 'वो हर दिन अपनी <span class="accent-gold">ऊर्जा खर्च</span> करता है... दूसरों को खुश करने में,' },
+      { start: 21.6, end: 25.4, title: 'तुलना',      sub: 'लोगों से <span class="accent-red">तुलना</span> करने में और उन चीजों के पीछे भागने में, जो शायद कभी उसकी थीं ही नहीं।' },
+      { start: 25.4, end: 29.2, title: 'ताकत नहीं', sub: 'और फिर एक दिन वो कहता है... “अब मुझमें पहले जैसी <span class="accent-red">ताकत नहीं</span> रही।”' },
+      { start: 29.2, end: 32.8, title: 'रोशनी',      sub: 'लेकिन समस्या ये नहीं कि तुम्हारी <span class="accent-gold">रोशनी</span> कम हो गई है।' },
+      { start: 32.8, end: 36.8, title: 'जरूरत नहीं', sub: 'समस्या ये है कि तुमने अपनी रोशनी ऐसी जगह खर्च की, जहां उसकी कभी <span class="accent-red">जरूरत</span> ही नहीं थी।' },
+      { start: 36.8, end: 42.0, title: 'एक जीत',     sub: 'याद रखना... हर जगह चमकना जरूरी नहीं होता। कभी-कभी खुद को बचाकर रखना भी <span class="accent-gold">एक जीत</span> होती है।' },
+    ];
+
+    // --- Three.js Setup ---
+    const canvas = document.getElementById('webgl');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(WIDTH, HEIGHT, false);
+    renderer.setPixelRatio(1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#070b0a');
+    scene.fog = new THREE.FogExp2('#070b0a', 0.042);
+
+    const camera = new THREE.PerspectiveCamera(42, WIDTH / HEIGHT, 0.1, 100);
+    camera.position.set(0, 0.25, 5.4);
+
+    // --- Helper: High-res Crimson Display Title Texture (behind bulb/subject!) ---
+    function makeTitleTexture(text) {
+      const c = document.createElement('canvas');
+      c.width = 1600;
+      c.height = 560;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+
+      // Soft warm-crimson outer glow
+      ctx.font = '900 185px "Noto Sans Devanagari", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.shadowColor = 'rgba(217, 25, 38, 0.70)';
+      ctx.shadowBlur = 44;
+      ctx.fillStyle = '#d91e2a';
+      ctx.fillText(text, c.width / 2, c.height / 2 + 12, 1460);
+
+      // Crisp inner highlight pass
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ec2936';
+      ctx.fillText(text, c.width / 2, c.height / 2 + 12, 1460);
+
+      // Subtle documentary thin accent underline
+      ctx.fillStyle = 'rgba(246, 190, 88, 0.50)';
+      ctx.fillRect(c.width / 2 - 200, c.height / 2 + 146, 400, 5);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // --- Load Textures ---
+    const loader = new THREE.TextureLoader();
+    const loadTex = (url) => new Promise((resolve, reject) => {
+      loader.load(url, (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+        resolve(t);
+      }, undefined, reject);
+    });
+
+    async function init() {
+      // Ensure Devanagari webfont is ready (falls back safely to system Noto Sans Devanagari)
+      try { await document.fonts.ready; } catch (_) {}
+
+      const [bgTex, docTex, bulbTex, bulbGlowTex, obsTex, badgePleasingTex, badgeCompareTex] = await Promise.all([
+        loadTex('./assets/bg_hall.jpg'),
+        loadTex('./assets/doc_lifespan.jpg'),
+        loadTex('./assets/hero_bulb.png'),
+        loadTex('./assets/hero_bulb.jpg'),
+        loadTex('./assets/hero_observer.png'),
+        loadTex('./assets/badge_pleasing.png'),
+        loadTex('./assets/badge_compare.png'),
+      ]);
+
+      // 1. Deep Background Hall (Z = -6.0)
+      const bgMat = new THREE.MeshBasicMaterial({ map: bgTex, color: new THREE.Color('#d8d2c4') });
+      const bgPlane = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 15.6), bgMat);
+      bgPlane.position.set(0, 0.15, -6.0);
+      scene.add(bgPlane);
+
+      // 2. Crimson Red Display Typography Layer (Z = -2.2, BEHIND bulb & observer!)
+      const titleTextures = BEATS.map((b) => makeTitleTexture(b.title));
+      const titleMat = new THREE.MeshBasicMaterial({
+        map: titleTextures[0],
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false,
+      });
+      const titleMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.25, 1.14), titleMat);
+      titleMesh.position.set(0, 1.38, -2.2);
+      scene.add(titleMesh);
+
+      // 3. Aged Parchment Document Card (Z = -1.65, right wall inside 9:16 frame)
+      const docMat = new THREE.MeshBasicMaterial({
+        map: docTex,
+        transparent: true,
+        opacity: 0.0,
+        color: new THREE.Color('#efe4cd'),
+      });
+      const docAspect = docTex.image.height / docTex.image.width;
+      const docW = 1.08;
+      const docGroup = new THREE.Group();
+      const docCard = new THREE.Mesh(new THREE.PlaneGeometry(docW, docW * docAspect), docMat);
+      // Soft dark backing shadow card
+      const docShadowMat = new THREE.MeshBasicMaterial({
+        color: '#000000',
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      });
+      const docShadow = new THREE.Mesh(new THREE.PlaneGeometry(docW + 0.06, docW * docAspect + 0.07), docShadowMat);
+      docShadow.position.set(0.04, -0.04, -0.02);
+      docGroup.add(docShadow, docCard);
+      docGroup.position.set(0.95, 0.14, -1.65);
+      docGroup.rotation.set(0, -0.20, 0.045);
+      scene.add(docGroup);
+
+      // 4. Circular Sepia Archival Badges with Golden Glow (Z = -1.35, framed inside 9:16!)
+      const badgeLeftMat = new THREE.MeshBasicMaterial({ map: badgePleasingTex, transparent: true, opacity: 0.0, depthWrite: false });
+      const badgeLeft = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), badgeLeftMat);
+      badgeLeft.position.set(-0.78, 0.72, -1.35);
+      scene.add(badgeLeft);
+
+      const badgeRightMat = new THREE.MeshBasicMaterial({ map: badgeCompareTex, transparent: true, opacity: 0.0, depthWrite: false });
+      const badgeRight = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), badgeRightMat);
+      badgeRight.position.set(0.78, 0.72, -1.35);
+      scene.add(badgeRight);
+
+      // 5. Hero Hanging Edison Bulb Assembly (Z = -0.65)
+      const bulbGroup = new THREE.Group();
+      const bulbAspect = bulbTex.image.height / bulbTex.image.width;
+      const bulbH = 2.15;
+      const bulbW = bulbH / bulbAspect;
+
+      // Dark opaque braided cord extending up to ceiling (never vanishes when dimmed)
+      const cordMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.015, 6.0, 12),
+        new THREE.MeshBasicMaterial({ color: '#0d0c0b' })
+      );
+      cordMesh.position.set(0, bulbH * 0.5 + 2.9, 0);
+      bulbGroup.add(cordMesh);
+
+      // Soft cutout base (brass socket + glass rim)
+      const bulbBaseMat = new THREE.MeshBasicMaterial({
+        map: bulbTex,
+        transparent: true,
+        opacity: 1.0,
+        depthWrite: false,
+        color: new THREE.Color('#ffdfb0'),
+      });
+      const bulbBase = new THREE.Mesh(new THREE.PlaneGeometry(bulbW, bulbH), bulbBaseMat);
+      bulbGroup.add(bulbBase);
+
+      // Additive filament glow pass (dynamically brightens/dims/flickers!)
+      const bulbGlowMat = new THREE.MeshBasicMaterial({
+        map: bulbGlowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        opacity: 0.9,
+        depthWrite: false,
+        color: new THREE.Color('#ffb854'),
+      });
+      const bulbGlow = new THREE.Mesh(new THREE.PlaneGeometry(bulbW * 1.18, bulbH * 1.18), bulbGlowMat);
+      bulbGlow.position.set(0, -0.02, 0.02);
+      bulbGroup.add(bulbGlow);
+
+      bulbGroup.position.set(0, 0.62, -0.65);
+      scene.add(bulbGroup);
+
+      // 6. Floating Atmospheric Dust Motes (3D Parallax Depth!)
+      const dustCount = 140;
+      const dustPos = new Float32Array(dustCount * 3);
+      const dustSeeds = new Float32Array(dustCount);
+      for (let i = 0; i < dustCount; i++) {
+        // Deterministic pseudo-random (so every render is identical)
+        const s1 = Math.sin(i * 12.9898) * 43758.5453;
+        const s2 = Math.sin(i * 78.233) * 19341.1234;
+        const s3 = Math.sin(i * 39.425) * 65123.7891;
+        const rx = s1 - Math.floor(s1);
+        const ry = s2 - Math.floor(s2);
+        const rz = s3 - Math.floor(s3);
+        dustPos[i * 3 + 0] = (rx - 0.5) * 6.4;
+        dustPos[i * 3 + 1] = (ry - 0.5) * 8.2;
+        dustPos[i * 3 + 2] = -4.5 + rz * 6.2;
+        dustSeeds[i] = rz * Math.PI * 2;
+      }
+      const dustBaseY = new Float32Array(dustCount);
+      const dustBaseX = new Float32Array(dustCount);
+      for (let i = 0; i < dustCount; i++) {
+        dustBaseX[i] = dustPos[i * 3 + 0];
+        dustBaseY[i] = dustPos[i * 3 + 1];
+      }
+      const dustGeo = new THREE.BufferGeometry();
+      dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+      // Circular soft particle texture
+      const pCanvas = document.createElement('canvas');
+      pCanvas.width = 64; pCanvas.height = 64;
+      const pCtx = pCanvas.getContext('2d');
+      const pGrad = pCtx.createRadialGradient(32, 32, 0, 32, 32, 30);
+      pGrad.addColorStop(0, 'rgba(255, 224, 160, 0.95)');
+      pGrad.addColorStop(0.45, 'rgba(248, 190, 96, 0.35)');
+      pGrad.addColorStop(1, 'rgba(248, 190, 96, 0.0)');
+      pCtx.fillStyle = pGrad;
+      pCtx.fillRect(0, 0, 64, 64);
+      const dustMat = new THREE.PointsMaterial({
+        size: 0.09,
+        map: new THREE.CanvasTexture(pCanvas),
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const dustPoints = new THREE.Points(dustGeo, dustMat);
+      scene.add(dustPoints);
+
+      // 7. Foreground Observer Silhouette Cutout (Z = +1.35, dark coat from behind!)
+      const obsAspect = obsTex.image.height / obsTex.image.width;
+      const obsH = 2.08;
+      const obsW = obsH / obsAspect;
+      const obsMat = new THREE.MeshBasicMaterial({
+        map: obsTex,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        color: new THREE.Color('#cfc6b8'),
+      });
+      const observer = new THREE.Mesh(new THREE.PlaneGeometry(obsW, obsH), obsMat);
+      observer.position.set(0.36, -0.88, 1.35);
+      scene.add(observer);
+
+      // --- Grain overlay generator (deterministic per frame) ---
+      const grainCanvas = document.getElementById('grain');
+      const grainCtx = grainCanvas.getContext('2d');
+      const grainData = grainCtx.createImageData(grainCanvas.width, grainCanvas.height);
+
+      function renderGrain(frameIdx) {
+        const d = grainData.data;
+        let seed = (frameIdx * 2654435761) >>> 0;
+        for (let i = 0; i < d.length; i += 4) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const v = (seed >>> 24) & 255;
+          d[i] = d[i + 1] = d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+        grainCtx.putImageData(grainData, 0, 0);
+      }
+
+      const glowOverlay = document.getElementById('bulb-glow-overlay');
+      const subBox = document.getElementById('subtitle-box');
+      const progressFill = document.getElementById('progress-fill');
+      const fadeOut = document.getElementById('fade-out');
+
+      let currentBeatIdx = -1;
+
+      function getBulbEnergy(t) {
+        // Emotional light arc matching the Hindi script!
+        let e = 0.92;
+        if (t >= 7.2 && t < 15.0) {
+          e = lerp(0.92, 0.64, smoothstep(7.2, 14.5, t));
+        } else if (t >= 15.0 && t < 25.4) {
+          e = lerp(0.64, 0.34, smoothstep(15.0, 25.2, t));
+        } else if (t >= 25.4 && t < 29.2) {
+          e = 0.22; // "अब मुझमें पहले जैसी ताकत नहीं रही" — dim ember
+        } else if (t >= 29.2 && t < 36.8) {
+          e = lerp(0.22, 0.66, smoothstep(29.2, 35.8, t));
+        } else if (t >= 36.8) {
+          e = lerp(0.66, 0.92, smoothstep(36.8, 39.8, t)); // serene steady win
+        }
+
+        // Subtle realistic filament flickers at story moments
+        if (t > 12.2 && t < 13.0) {
+          e *= 0.62 + 0.38 * Math.abs(Math.sin(t * 28.0));
+        }
+        if (t > 25.5 && t < 26.5) {
+          e *= 0.45 + 0.55 * Math.abs(Math.sin(t * 34.0));
+        }
+        // Gentle organic living hum
+        e += Math.sin(t * 2.1) * 0.025;
+        return clamp(e, 0.14, 1.0);
+      }
+
+      function updateCamera(t) {
+        // Sealed shot-director choreography for 9:16 vertical depth
+        let cx = 0, cy = 0.28, cz = 5.4;
+        let lx = 0, ly = 0.36, lz = -0.8;
+
+        if (t < 3.2) {
+          // Beat 1: Composed wide poster -> subtle breathing push-in
+          const k = easeInOutCubic(t / 3.2);
+          cz = lerp(5.35, 4.95, k);
+          cy = lerp(0.30, 0.34, k);
+          ly = 0.42;
+        } else if (t < 7.2) {
+          // Beat 2: Smooth dolly push-in on bulb
+          const k = easeInOutCubic((t - 3.2) / 4.0);
+          cz = lerp(4.95, 3.85, k);
+          cy = lerp(0.34, 0.56, k);
+          ly = lerp(0.42, 0.60, k);
+        } else if (t < 10.6) {
+          // Beat 3: Slight truck right to reveal aged parchment blueprint
+          const k = easeInOutCubic((t - 7.2) / 3.4);
+          cx = lerp(0.0, 0.36, k);
+          cz = lerp(3.85, 4.35, k);
+          cy = lerp(0.56, 0.40, k);
+          lx = lerp(0.0, 0.28, k);
+          ly = lerp(0.60, 0.45, k);
+        } else if (t < 15.0) {
+          // Beat 4: Intimate close push-in on flickering bulb
+          const k = easeInOutCubic((t - 10.6) / 4.4);
+          cx = lerp(0.36, -0.06, k);
+          cz = lerp(4.35, 3.35, k);
+          cy = lerp(0.40, 0.64, k);
+          lx = lerp(0.28, 0.0, k);
+          ly = lerp(0.45, 0.62, k);
+        } else if (t < 18.0) {
+          // Beat 5: Dramatic pull-back revealing foreground observer man!
+          const k = easeInOutCubic((t - 15.0) / 3.0);
+          cx = lerp(-0.06, -0.14, k);
+          cz = lerp(3.35, 5.25, k);
+          cy = lerp(0.64, 0.14, k);
+          lx = lerp(0.0, 0.08, k);
+          ly = lerp(0.62, 0.25, k);
+        } else if (t < 25.4) {
+          // Beat 6: Iconic Sir Hozu slow parallax arc across badges + man + bulb
+          const k = easeInOutCubic((t - 18.0) / 7.4);
+          cx = lerp(-0.14, 0.26, k);
+          cz = lerp(5.25, 4.78, k);
+          cy = lerp(0.14, 0.26, k);
+          lx = lerp(0.08, -0.04, k);
+          ly = lerp(0.25, 0.44, k);
+        } else if (t < 29.2) {
+          // Beat 7: Held moment of stillness (almost locked, tiny drift)
+          const k = easeInOutCubic((t - 25.4) / 3.8);
+          cx = lerp(0.26, 0.20, k);
+          cz = lerp(4.78, 4.68, k);
+          cy = lerp(0.26, 0.20, k);
+          lx = 0.0;
+          ly = 0.34;
+        } else if (t < 32.8) {
+          // Beat 8: Gentle crane rise as hope returns
+          const k = easeInOutCubic((t - 29.2) / 3.6);
+          cx = lerp(0.20, -0.08, k);
+          cz = lerp(4.68, 4.10, k);
+          cy = lerp(0.20, 0.50, k);
+          lx = 0.0;
+          ly = lerp(0.34, 0.56, k);
+        } else if (t < 36.8) {
+          // Beat 9: Dolly push-in past observer straight onto the pure bulb
+          const k = easeInOutCubic((t - 32.8) / 4.0);
+          cx = lerp(-0.08, 0.0, k);
+          cz = lerp(4.10, 3.65, k);
+          cy = lerp(0.50, 0.62, k);
+          lx = 0.0;
+          ly = lerp(0.56, 0.60, k);
+        } else {
+          // Beat 10: Calm pull-back resolution (observer + serene glowing bulb + एक जीत)
+          const k = easeInOutCubic((t - 36.8) / 5.2);
+          cx = 0.0;
+          cz = lerp(3.65, 5.15, k);
+          cy = lerp(0.62, 0.22, k);
+          lx = 0.0;
+          ly = lerp(0.60, 0.34, k);
+        }
+
+        // Tiny subtle handheld documentary drift
+        cx += Math.sin(t * 0.55) * 0.035;
+        cy += Math.cos(t * 0.43) * 0.028;
+
+        camera.position.set(cx, cy, cz);
+        camera.lookAt(lx, ly, lz);
+      }
+
+      // Main deterministic time renderer
+      window.__setTime = (tRaw) => {
+        const t = clamp(tRaw, 0, DURATION);
+        const frameIdx = Math.round(t * 30);
+
+        updateCamera(t);
+
+        // Energy & lighting state
+        const energy = getBulbEnergy(t);
+        bulbGlowMat.opacity = 0.28 + energy * 0.82;
+        bulbBaseMat.color.setRGB(
+          lerp(0.65, 1.0, energy),
+          lerp(0.52, 0.89, energy),
+          lerp(0.36, 0.72, energy)
+        );
+        // Subtle pendulum sway on the hanging Edison bulb
+        bulbGroup.rotation.z = Math.sin(t * 0.9) * 0.022;
+        // Mood tint on deep hall background
+        bgMat.color.setRGB(
+          lerp(0.45, 0.90, energy),
+          lerp(0.48, 0.86, energy),
+          lerp(0.48, 0.79, energy)
+        );
+        glowOverlay.style.opacity = String(lerp(0.18, 0.95, energy));
+
+        // Find active beat
+        let beatIdx = BEATS.findIndex((b) => t >= b.start && t < b.end);
+        if (beatIdx === -1) beatIdx = BEATS.length - 1;
+        const beat = BEATS[beatIdx];
+        const bt = t - beat.start;
+        const bd = beat.end - beat.start;
+
+        if (beatIdx !== currentBeatIdx) {
+          currentBeatIdx = beatIdx;
+          titleMat.map = titleTextures[beatIdx];
+          titleMat.needsUpdate = true;
+          subBox.innerHTML = beat.sub;
+        }
+
+        // Bold crimson display text behind bulb/observer: punch in + settle + fade out
+        const titleIn = easeOutBack(clamp(bt / 0.55));
+        const titleOut = 1.0 - smoothstep(bd - 0.35, bd, bt);
+        const isFirstFrame = t < 0.08; // Frame 0 poster: fully visible!
+        const tScale = isFirstFrame ? 1.0 : lerp(0.86, 1.0, titleIn);
+        titleMesh.scale.set(tScale, tScale, 1);
+        titleMesh.position.y = isFirstFrame ? 1.38 : lerp(1.24, 1.38, easeOutCubic(clamp(bt / 0.55)));
+        titleMat.opacity = isFirstFrame ? 0.94 : clamp(smoothstep(0.0, 0.25, bt) * titleOut) * 0.95;
+
+        // Subtitle box smooth rise
+        const subIn = isFirstFrame ? 1.0 : easeOutCubic(clamp(bt / 0.38));
+        const subOut = beatIdx === BEATS.length - 1 ? 1.0 : (1.0 - smoothstep(bd - 0.28, bd, bt));
+        subBox.style.opacity = String(subIn * subOut);
+        subBox.style.transform = `translateY(${lerp(18, 0, subIn)}px)`;
+
+        // Parchment Blueprint Document (enters 7.4s, softly recedes after 34s)
+        const docIn = easeOutCubic(smoothstep(7.2, 8.6, t));
+        const docOut = 1.0 - smoothstep(32.5, 35.0, t);
+        const docOp = docIn * docOut * (t > 14.5 && t < 29.0 ? 0.52 : 0.92);
+        docMat.opacity = docOp;
+        docShadowMat.opacity = docOp * 0.55;
+        docGroup.position.x = lerp(1.85, 0.86, docIn);
+        docGroup.position.y = 0.14 + Math.sin(t * 0.6) * 0.035;
+
+        // Circular Glowing Sepia Badges (Sir Hozu iconic reveal!)
+        const b1In = easeOutBack(smoothstep(18.1, 19.0, t));
+        const b1Out = 1.0 - smoothstep(31.2, 33.0, t);
+        const b1Op = smoothstep(18.1, 18.6, t) * b1Out;
+        badgeLeftMat.opacity = b1Op;
+        badgeLeft.scale.setScalar(lerp(0.55, 1.0, b1In));
+        badgeLeft.position.set(-0.78, 0.72 + Math.sin(t * 1.1) * 0.04, -1.32);
+
+        const b2In = easeOutBack(smoothstep(21.4, 22.3, t));
+        const b2Out = 1.0 - smoothstep(31.6, 33.4, t);
+        const b2Op = smoothstep(21.4, 21.9, t) * b2Out;
+        badgeRightMat.opacity = b2Op;
+        badgeRight.scale.setScalar(lerp(0.55, 1.0, b2In));
+        badgeRight.position.set(0.78, 0.72 + Math.cos(t * 1.0) * 0.04, -1.32);
+
+        // Foreground Observer Cutout (glides up at Beat 5, stays for emotional weight)
+        const obsIn = easeOutCubic(smoothstep(14.8, 16.4, t));
+        const obsExit = smoothstep(32.8, 35.0, t);
+        const obsReturn = smoothstep(36.8, 38.8, t);
+        // Temporarily dips out for pure bulb shot at Beat 9, returns calm for Beat 10!
+        const obsVis = obsIn * (1.0 - obsExit * (1.0 - obsReturn));
+        obsMat.opacity = obsVis;
+        observer.position.y = lerp(-1.85, -0.78, obsIn) - obsExit * (1.0 - obsReturn) * 0.55;
+        observer.position.x = lerp(0.85, 0.36, obsIn) + (t > 36.8 ? lerp(0.0, -0.10, obsReturn) : 0.0);
+        // Match observer warmth to bulb energy
+        obsMat.color.setRGB(
+          lerp(0.62, 0.96, energy),
+          lerp(0.60, 0.90, energy),
+          lerp(0.60, 0.82, energy)
+        );
+
+        // Floating dust motes upward drift
+        const posAttr = dustGeo.getAttribute('position');
+        for (let i = 0; i < dustCount; i++) {
+          let y = dustBaseY[i] + t * 0.14;
+          y = ((y + 4.1) % 8.2) - 4.1;
+          const x = dustBaseX[i] + Math.sin(t * 0.5 + dustSeeds[i]) * 0.16;
+          posAttr.setXY(i, x, y);
+        }
+        posAttr.needsUpdate = true;
+        dustMat.opacity = lerp(0.28, 0.72, energy);
+
+        // Progress bar & final soft black fade-out
+        progressFill.style.width = `${(t / DURATION) * 100}%`;
+        fadeOut.style.opacity = String(smoothstep(DURATION - 1.1, DURATION - 0.1, t));
+
+        renderGrain(frameIdx);
+        renderer.render(scene, camera);
+      };
+
+      // Render Frame 0 poster right away
+      window.__setTime(0);
+      window.__READY = true;
+    }
+
+    init().catch((err) => {
+      console.error('INIT_ERROR', err);
+      window.__INIT_ERROR = String(err);
+    });
+  </script>
+</body>
+</html>
