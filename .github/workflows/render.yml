@@ -1,0 +1,65 @@
+name: Render 9x16 2.5D Documentary Video
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Render mode: preview (6 PNG stills) or full (42s 1080x1920 MP4)'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+          - preview
+          - full
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system deps (ffmpeg + Hindi Devanagari fonts + Pillow/NumPy)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-ui-core python3-pil python3-numpy
+          fc-cache -fv
+
+      - name: Prepare cutout PNGs & glowing archival badges
+        run: python3 scripts/prep_assets.py
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Three.js & Playwright
+        run: |
+          npm install
+          npx playwright install chromium
+          npx playwright install-deps chromium
+
+      - name: Render 2.5D documentary (stills + MP4)
+        env:
+          RENDER_MODE: ${{ github.event.inputs.mode || 'full' }}
+        run: node scripts/render.mjs
+
+      - name: Upload Preview Stills (PNG)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-stills
+          path: out/previews/*.png
+          retention-days: 14
+
+      - name: Upload Final 9:16 MP4 Video
+        if: ${{ (github.event.inputs.mode || 'full') == 'full' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ek-sawaal-9x16-mp4
+          path: out/ek_sawaal_9x16.mp4
+          retention-days: 30
